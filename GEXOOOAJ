@@ -1,0 +1,249 @@
+-- SAB Dex Client (HTTP - plus stable)
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+
+local lp = Players.LocalPlayer
+local PlaceId = game.PlaceId
+local API = "http://127.0.0.1:8765/brainrots"
+
+local function notify(t)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = "Dex Client",
+			Text = tostring(t),
+			Duration = 3
+		})
+	end)
+end
+
+local function joinId(jobId)
+	jobId = tostring(jobId or ""):gsub("%s+", "")
+	if jobId == "" then return end
+	pcall(function()
+		TeleportService:TeleportToPlaceInstance(PlaceId, jobId, lp)
+	end)
+end
+
+local function spamId(jobId)
+	jobId = tostring(jobId or ""):gsub("%s+", "")
+	if jobId == "" then return end
+	task.spawn(function()
+		for i = 1, 8 do
+			joinId(jobId)
+			task.wait(0.8)
+		end
+	end)
+end
+
+local function fmtMoney(n)
+	n = tonumber(n) or 0
+	if n >= 1e9 then return string.format("%.2fB", n/1e9) end
+	if n >= 1e6 then return string.format("%.1fM", n/1e6) end
+	if n >= 1e3 then return string.format("%.1fK", n/1e3) end
+	return tostring(n)
+end
+
+-- GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "DexClientHTTP"
+gui.ResetOnSpawn = false
+pcall(function() gui.Parent = CoreGui end)
+if not gui.Parent then gui.Parent = lp:WaitForChild("PlayerGui") end
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 420, 0, 360)
+main.Position = UDim2.new(0.5, -210, 0.2, 0)
+main.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+
+local top = Instance.new("Frame")
+top.Size = UDim2.new(1, 0, 0, 36)
+top.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+top.BorderSizePixel = 0
+top.Parent = main
+Instance.new("UICorner", top).CornerRadius = UDim.new(0, 10)
+
+local topFix = Instance.new("Frame")
+topFix.Size = UDim2.new(1, 0, 0, 12)
+topFix.Position = UDim2.new(0, 0, 1, -12)
+topFix.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+topFix.BorderSizePixel = 0
+topFix.Parent = top
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -100, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Dex Notifier (HTTP)"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = top
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(0, 90, 1, 0)
+statusLbl.Position = UDim2.new(1, -130, 0, 0)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "● ..."
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextColor3 = Color3.fromRGB(180, 180, 180)
+statusLbl.Parent = top
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.new(0, 28, 0, 28)
+close.Position = UDim2.new(1, -32, 0, 4)
+close.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+close.Text = "X"
+close.Font = Enum.Font.GothamBold
+close.TextSize = 12
+close.TextColor3 = Color3.fromRGB(220, 220, 220)
+close.Parent = top
+Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
+close.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -16, 1, -50)
+scroll.Position = UDim2.new(0, 8, 0, 42)
+scroll.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.Parent = main
+Instance.new("UICorner", scroll).CornerRadius = UDim.new(0, 8)
+
+local list = Instance.new("UIListLayout")
+list.Padding = UDim.new(0, 6)
+list.Parent = scroll
+
+local pad = Instance.new("UIPadding")
+pad.PaddingTop = UDim.new(0, 6)
+pad.PaddingBottom = UDim.new(0, 6)
+pad.PaddingLeft = UDim.new(0, 6)
+pad.PaddingRight = UDim.new(0, 6)
+pad.Parent = scroll
+
+local seen = {}
+
+local function addRow(name, money, jobId, players)
+	if not jobId or seen[jobId] then return end
+	seen[jobId] = true
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 52)
+	row.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+	row.BorderSizePixel = 0
+	row.Parent = scroll
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+	local n = Instance.new("TextLabel")
+	n.Size = UDim2.new(1, -160, 0, 22)
+	n.Position = UDim2.new(0, 10, 0, 6)
+	n.BackgroundTransparency = 1
+	n.Text = tostring(name)
+	n.Font = Enum.Font.GothamBold
+	n.TextSize = 13
+	n.TextColor3 = Color3.fromRGB(255, 255, 255)
+	n.TextXAlignment = Enum.TextXAlignment.Left
+	n.TextTruncate = Enum.TextTruncate.AtEnd
+	n.Parent = row
+
+	local m = Instance.new("TextLabel")
+	m.Size = UDim2.new(1, -160, 0, 18)
+	m.Position = UDim2.new(0, 10, 0, 28)
+	m.BackgroundTransparency = 1
+	m.Text = fmtMoney(money) .. "  ·  " .. tostring(players or "?") .. " joueurs"
+	m.Font = Enum.Font.Gotham
+	m.TextSize = 11
+	m.TextColor3 = Color3.fromRGB(140, 140, 150)
+	m.TextXAlignment = Enum.TextXAlignment.Left
+	m.Parent = row
+
+	local jb = Instance.new("TextButton")
+	jb.Size = UDim2.new(0, 58, 0, 28)
+	jb.Position = UDim2.new(1, -130, 0.5, -14)
+	jb.BackgroundColor3 = Color3.fromRGB(40, 170, 70)
+	jb.Text = "JOIN"
+	jb.Font = Enum.Font.GothamBold
+	jb.TextSize = 11
+	jb.TextColor3 = Color3.new(1,1,1)
+	jb.Parent = row
+	Instance.new("UICorner", jb).CornerRadius = UDim.new(0, 6)
+	jb.MouseButton1Click:Connect(function()
+		notify("Join...")
+		joinId(jobId)
+	end)
+
+	local fb = Instance.new("TextButton")
+	fb.Size = UDim2.new(0, 64, 0, 28)
+	fb.Position = UDim2.new(1, -66, 0.5, -14)
+	fb.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+	fb.Text = "FORCE"
+	fb.Font = Enum.Font.GothamBold
+	fb.TextSize = 11
+	fb.TextColor3 = Color3.new(1,1,1)
+	fb.Parent = row
+	Instance.new("UICorner", fb).CornerRadius = UDim.new(0, 6)
+	fb.MouseButton1Click:Connect(function()
+		notify("Force...")
+		spamId(jobId)
+	end)
+end
+
+-- Drag
+local dragging, dragStart, startPos
+top.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then dragging = false end
+		end)
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local d = input.Position - dragStart
+		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end
+end)
+
+-- Poll HTTP toutes les 2s
+task.spawn(function()
+	while gui.Parent do
+		local ok, body = pcall(function()
+			return game:HttpGet(API)
+		end)
+		if ok and body then
+			statusLbl.Text = "● Online"
+			statusLbl.TextColor3 = Color3.fromRGB(50, 220, 100)
+			local ok2, data = pcall(function()
+				return HttpService:JSONDecode(body)
+			end)
+			if ok2 and type(data) == "table" then
+				for _, item in ipairs(data) do
+					if item.jobId then
+						addRow(item.name or "Unknown", item.money or 0, item.jobId, item.players or 0)
+					end
+				end
+			end
+		else
+			statusLbl.Text = "● Offline"
+			statusLbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+		end
+		task.wait(2)
+	end
+end)
+
+notify("Dex HTTP chargé")
+print("Dex HTTP prêt")
